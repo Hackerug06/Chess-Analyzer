@@ -1,7 +1,6 @@
 export type NavSection =
   | 'dashboard'
   | 'mirroring'
-  | 'analyzer'
   | 'settings';
 
 export type BoardThemeId = 'emerald' | 'ocean' | 'walnut' | 'slate';

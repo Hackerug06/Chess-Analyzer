@@ -8,9 +8,6 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -23,7 +20,10 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
 import com.smartchess.ai.MainActivity
+import com.smartchess.ai.R
+import com.smartchess.ai.overlay.FloatingOverlayService
 import com.smartchess.ai.vision.BoardDetectionOutput
+import com.smartchess.ai.vision.BoardMoveHighlighter
 import com.smartchess.ai.vision.OpenCvBoardDetector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +37,7 @@ class MediaProjectionService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var boardDetector: OpenCvBoardDetector? = null
+    private val moveHighlighter = BoardMoveHighlighter()
     private var openCvAvailable = false
 
     @Volatile
@@ -55,7 +56,7 @@ class MediaProjectionService : Service() {
     private var boardWasDetected: Boolean = false
 
     companion object {
-        const val CHANNEL_ID = "smartchess_capture_channel"
+        const val CHANNEL_ID = "smartchess_running_channel"
         const val ALERT_CHANNEL_ID = "smartchess_board_alerts"
         const val NOTIFICATION_ID = 1042
         const val BOARD_ALERT_NOTIFICATION_ID = 1043
@@ -64,6 +65,7 @@ class MediaProjectionService : Service() {
         const val ACTION_PAUSE = "com.smartchess.ai.PAUSE"
         const val ACTION_RESUME = "com.smartchess.ai.RESUME"
         const val ACTION_STOP = "com.smartchess.ai.STOP"
+        const val ACTION_TOGGLE_HIGHLIGHTS = "com.smartchess.ai.TOGGLE_HIGHLIGHTS"
 
         private val _latestFrame = MutableStateFlow<Bitmap?>(null)
         val latestFrame: StateFlow<Bitmap?> = _latestFrame
@@ -77,8 +79,18 @@ class MediaProjectionService : Service() {
         private val _isPausedFlow = MutableStateFlow(false)
         val isPausedFlow: StateFlow<Boolean> = _isPausedFlow
 
+        private val _showHighlights = MutableStateFlow(true)
+        val showHighlights: StateFlow<Boolean> = _showHighlights
+
+        private val _highlightedMoves = MutableStateFlow<List<String>>(emptyList())
+        val highlightedMoves: StateFlow<List<String>> = _highlightedMoves
+
         private val _statusMessage = MutableStateFlow("Idle — tap Start Mirroring")
         val statusMessage: StateFlow<String> = _statusMessage
+
+        fun toggleHighlights() {
+            _showHighlights.value = !_showHighlights.value
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -99,25 +111,31 @@ class MediaProjectionService : Service() {
             ACTION_PAUSE -> {
                 isPaused = true
                 _isPausedFlow.value = true
-                _statusMessage.value = "Mirroring paused"
+                _statusMessage.value = "Mirroring paused (still running in background)"
+                updateRunningNotification("Mirroring paused — tap to resume")
                 return START_NOT_STICKY
             }
             ACTION_RESUME -> {
                 isPaused = false
                 _isPausedFlow.value = false
-                _statusMessage.value = "Mirroring live screen"
+                _statusMessage.value = "Mirroring live — scanning for chessboard"
+                updateRunningNotification("Running in background — mirroring live")
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_HIGHLIGHTS -> {
+                toggleHighlights()
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
                 releaseCapture()
-                stopService(Intent(this, com.smartchess.ai.overlay.FloatingOverlayService::class.java))
+                stopService(Intent(this, FloatingOverlayService::class.java))
                 stopForegroundCompat()
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
 
-        val notification = buildCaptureNotification("SmartChess AI screen mirroring active")
+        val notification = buildCaptureNotification("Running in background — scanning for chessboard")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -150,6 +168,7 @@ class MediaProjectionService : Service() {
             projection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
                     releaseCapture()
+                    stopService(Intent(this@MediaProjectionService, FloatingOverlayService::class.java))
                     stopForegroundCompat()
                     stopSelf()
                 }
@@ -157,9 +176,14 @@ class MediaProjectionService : Service() {
             mediaProjection = projection
             isPaused = false
             _isPausedFlow.value = false
+            moveHighlighter.reset()
             startVirtualDisplay()
             _isCapturing.value = true
-            _statusMessage.value = "Mirroring live screen"
+            _statusMessage.value = if (openCvAvailable) {
+                "Running live — scanning for chessboard"
+            } else {
+                "Mirroring live (OpenCV unavailable)"
+            }
         } else {
             _statusMessage.value = "No screen capture token received"
             stopForegroundCompat()
@@ -173,7 +197,8 @@ class MediaProjectionService : Service() {
         val metrics = resources.displayMetrics
         val rawW = metrics.widthPixels
         val rawH = metrics.heightPixels
-        val scale = if (maxOf(rawW, rawH) > 960) 960f / maxOf(rawW, rawH) else 1f
+        val maxSide = maxOf(rawW, rawH)
+        val scale = if (maxSide > 900) 900f / maxSide else 1f
         val width = (rawW * scale).toInt().coerceAtLeast(360) and 1.inv()
         val height = (rawH * scale).toInt().coerceAtLeast(480) and 1.inv()
         val dpi = metrics.densityDpi
@@ -214,30 +239,38 @@ class MediaProjectionService : Service() {
 
                     lastFramePushMs = now
 
-                    // Run throttled OpenCV chessboard detection on live mirrored screen
+                    // Run multi-strategy OpenCV chessboard detection (~650ms cadence)
                     var detection = _latestDetection.value
-                    if (openCvAvailable && boardDetector != null && now - lastDetectMs >= 1100L) {
+                    if (openCvAvailable && boardDetector != null && now - lastDetectMs >= 650L) {
                         lastDetectMs = now
                         detection = runCatching { boardDetector!!.detectBoard(frame) }.getOrNull()
                         _latestDetection.value = detection
                         if (detection?.found == true) {
                             val pct = (detection.overallConfidence * 100).toInt().coerceIn(0, 99)
-                            _statusMessage.value = "Chessboard detected · $pct% grid confidence"
+                            _statusMessage.value = "Board detected ($pct% · ${detection.method})"
                             if (!boardWasDetected || now - lastBoardAlertMs > 25000L) {
                                 lastBoardAlertMs = now
                                 postBoardDetectedNotification(pct)
+                                updateRunningNotification("Chessboard detected ($pct%) — highlighting moves")
                             }
                             boardWasDetected = true
                         } else {
+                            if (boardWasDetected) {
+                                updateRunningNotification("Running in background — scanning for chessboard")
+                            }
                             boardWasDetected = false
+                            _highlightedMoves.value = emptyList()
                             _statusMessage.value = "Mirroring live — scanning for chessboard"
                         }
                     }
 
-                    val annotated = annotateFrame(frame, detection)
+                    val annotated = moveHighlighter.annotate(frame, detection, _showHighlights.value)
+                    if (detection?.found == true) {
+                        _highlightedMoves.value = moveHighlighter.getSuggestedArrows().map { it.label }
+                    }
                     _latestFrame.value = annotated
                 } catch (_: Throwable) {
-                    // Ignore transient frame copy glitches during rotation
+                    // Ignore transient buffer glitches during orientation change
                 } finally {
                     image.close()
                 }
@@ -256,67 +289,6 @@ class MediaProjectionService : Service() {
         )
     }
 
-    private fun annotateFrame(source: Bitmap, detection: BoardDetectionOutput?): Bitmap {
-        if (detection == null || !detection.found || detection.bounds == null) {
-            return source
-        }
-        val out = source.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = Canvas(out)
-        val b = detection.bounds
-
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#3B82F6")
-            style = Paint.Style.STROKE
-            strokeWidth = 5f
-        }
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(145, 139, 92, 246)
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        val whitePiecePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(150, 248, 250, 252)
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-        }
-        val blackPiecePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(175, 59, 130, 246)
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-        }
-        val uncertainFill = Paint().apply {
-            color = Color.argb(65, 245, 158, 11)
-            style = Paint.Style.FILL
-        }
-
-        val left = b.x.toFloat()
-        val top = b.y.toFloat()
-        val right = (b.x + b.width).toFloat()
-        val bottom = (b.y + b.height).toFloat()
-        val cellW = b.width / 8f
-        val cellH = b.height / 8f
-
-        canvas.drawRect(left, top, right, bottom, borderPaint)
-        for (i in 1 until 8) {
-            canvas.drawLine(left + i * cellW, top, left + i * cellW, bottom, gridPaint)
-            canvas.drawLine(left, top + i * cellH, right, top + i * cellH, gridPaint)
-        }
-
-        for (sq in detection.squares) {
-            val r = 8 - sq.rank
-            val c = sq.file
-            val sx = left + c * cellW
-            val sy = top + r * cellH
-            if (sq.confidence < 0.62f) {
-                canvas.drawRect(sx + 2f, sy + 2f, sx + cellW - 2f, sy + cellH - 2f, uncertainFill)
-            } else if (sq.occupied) {
-                val p = if (sq.isWhitePiece == true) whitePiecePaint else blackPiecePaint
-                canvas.drawRect(sx + 4f, sy + 4f, sx + cellW - 4f, sy + cellH - 4f, p)
-            }
-        }
-        return out
-    }
-
     private fun postBoardDetectedNotification(confidencePct: Int) {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -329,13 +301,18 @@ class MediaProjectionService : Service() {
         )
         val notification = Notification.Builder(this, ALERT_CHANNEL_ID)
             .setContentTitle("Chessboard detected")
-            .setContentText("Grid confidence $confidencePct% — tap to inspect highlights in SmartChess AI.")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentText("Confidence $confidencePct% — move highlights shown on the mirrored screen.")
+            .setSmallIcon(R.drawable.ic_stat_chess)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
         val mgr = getSystemService(NotificationManager::class.java)
         runCatching { mgr.notify(BOARD_ALERT_NOTIFICATION_ID, notification) }
+    }
+
+    private fun updateRunningNotification(text: String) {
+        val mgr = getSystemService(NotificationManager::class.java)
+        runCatching { mgr.notify(NOTIFICATION_ID, buildCaptureNotification(text)) }
     }
 
     private fun releaseCapture() {
@@ -356,10 +333,12 @@ class MediaProjectionService : Service() {
 
         isPaused = false
         boardWasDetected = false
+        moveHighlighter.reset()
         _isPausedFlow.value = false
         _isCapturing.value = false
         _latestFrame.value = null
         _latestDetection.value = null
+        _highlightedMoves.value = emptyList()
         _statusMessage.value = "Mirroring stopped"
     }
 
@@ -378,19 +357,33 @@ class MediaProjectionService : Service() {
         val mgr = getSystemService(NotificationManager::class.java)
         val captureChannel = NotificationChannel(
             CHANNEL_ID,
-            "Screen Mirroring",
+            "SmartChess Running Status",
             NotificationManager.IMPORTANCE_LOW
-        )
+        ).apply {
+            description = "Shows that SmartChess AI is running in the background while mirroring."
+        }
         val alertChannel = NotificationChannel(
             ALERT_CHANNEL_ID,
-            "Chessboard Alerts",
+            "Chessboard Detection Alerts",
             NotificationManager.IMPORTANCE_DEFAULT
-        )
+        ).apply {
+            description = "Alerts when SmartChess AI detects a chessboard on screen."
+        }
         mgr.createNotificationChannel(captureChannel)
         mgr.createNotificationChannel(alertChannel)
     }
 
     private fun buildCaptureNotification(text: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val stopIntent = Intent(this, MediaProjectionService::class.java).apply {
             action = ACTION_STOP
         }
@@ -401,16 +394,16 @@ class MediaProjectionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("SmartChess AI")
+            .setContentTitle("SmartChess AI is running")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setSmallIcon(R.drawable.ic_stat_chess)
             .setOngoing(true)
+            .setContentIntent(openPending)
             .addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Stop",
-                    stopPending
-                ).build()
+                Notification.Action.Builder(null, "Open", openPending).build()
+            )
+            .addAction(
+                Notification.Action.Builder(null, "Stop", stopPending).build()
             )
             .build()
     }

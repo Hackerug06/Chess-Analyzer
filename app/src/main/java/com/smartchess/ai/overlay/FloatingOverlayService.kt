@@ -33,10 +33,14 @@ class FloatingOverlayService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var previewImage: ImageView
     private lateinit var statusText: TextView
+    private lateinit var movesText: TextView
+    private lateinit var highlightsBtn: Button
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var frameJob: Job? = null
     private var statusJob: Job? = null
+    private var movesJob: Job? = null
+    private var highlightToggleJob: Job? = null
 
     companion object {
         private val _isShowing = MutableStateFlow(false)
@@ -51,8 +55,9 @@ class FloatingOverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val screenW = resources.displayMetrics.widthPixels
-        val initW = (screenW * 0.72f).toInt().coerceIn(520, 820)
-        val initH = (initW * 0.92f).toInt().coerceIn(480, 760)
+        // Start docked compactly at top-right so it doesn't block the center chessboard
+        val initW = (screenW * 0.56f).toInt().coerceIn(440, 700)
+        val initH = (initW * 1.15f).toInt().coerceIn(480, 780)
 
         params = WindowManager.LayoutParams(
             initW,
@@ -61,24 +66,24 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 32
-            y = 160
+            gravity = Gravity.TOP or Gravity.END
+            x = 18
+            y = 110
         }
 
         val bg = GradientDrawable().apply {
-            setColor(Color.parseColor("#E60B1020"))
+            setColor(Color.parseColor("#EB0B1020"))
             cornerRadius = 28f
-            setStroke(2, Color.parseColor("#553B82F6"))
+            setStroke(2, Color.parseColor("#773B82F6"))
         }
 
         overlayView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bg
-            setPadding(20, 14, 20, 14)
+            setPadding(16, 12, 16, 12)
         }
 
-        // Top drag bar with Stop & Close buttons
+        // Top drag bar with Highlights, Stop & Close buttons
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -89,38 +94,64 @@ class FloatingOverlayService : Service() {
         }
 
         val titleText = TextView(this).apply {
-            text = "SmartChess Mirror"
+            text = "SmartChess"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        highlightsBtn = Button(this).apply {
+            text = "FX"
+            textSize = 10f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#7C3AED"))
+            setPadding(12, 4, 12, 4)
+            minimumHeight = 0
+            minHeight = 0
+            minimumWidth = 0
+            minWidth = 0
+            setOnClickListener {
+                MediaProjectionService.toggleHighlights()
+            }
         }
 
         val stopBtn = Button(this).apply {
             text = "Stop"
-            textSize = 11f
+            textSize = 10f
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#B91C1C"))
-            setPadding(18, 4, 18, 4)
+            setPadding(14, 4, 14, 4)
             minimumHeight = 0
             minHeight = 0
-            setOnClickListener {
-                stopService(Intent(this@FloatingOverlayService, MediaProjectionService::class.java))
-            }
-        }
-
-        val closeBtn = Button(this).apply {
-            text = "Close"
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#334155"))
-            setPadding(18, 4, 18, 4)
-            minimumHeight = 0
-            minHeight = 0
+            minimumWidth = 0
+            minWidth = 0
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                leftMargin = 10
+                leftMargin = 8
+            }
+            setOnClickListener {
+                stopService(Intent(this@FloatingOverlayService, MediaProjectionService::class.java))
+                stopSelf()
+            }
+        }
+
+        val closeBtn = Button(this).apply {
+            text = "✕"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#334155"))
+            setPadding(14, 4, 14, 4)
+            minimumHeight = 0
+            minHeight = 0
+            minimumWidth = 0
+            minWidth = 0
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = 8
             }
             setOnClickListener {
                 stopSelf()
@@ -128,6 +159,7 @@ class FloatingOverlayService : Service() {
         }
 
         headerRow.addView(titleText)
+        headerRow.addView(highlightsBtn)
         headerRow.addView(stopBtn)
         headerRow.addView(closeBtn)
 
@@ -139,9 +171,15 @@ class FloatingOverlayService : Service() {
                 0,
                 1f
             ).apply {
-                topMargin = 12
-                bottomMargin = 10
+                topMargin = 10
+                bottomMargin = 8
             }
+        }
+
+        movesText = TextView(this).apply {
+            text = "Move highlights appear on the board above"
+            setTextColor(Color.parseColor("#34D399"))
+            textSize = 11f
         }
 
         val footerRow = LinearLayout(this).apply {
@@ -152,7 +190,7 @@ class FloatingOverlayService : Service() {
         statusText = TextView(this).apply {
             text = MediaProjectionService.statusMessage.value
             setTextColor(Color.parseColor("#93C5FD"))
-            textSize = 11f
+            textSize = 10f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -160,7 +198,7 @@ class FloatingOverlayService : Service() {
             text = "◢"
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 16f
-            setPadding(18, 4, 6, 4)
+            setPadding(16, 2, 4, 2)
         }
 
         footerRow.addView(statusText)
@@ -168,6 +206,7 @@ class FloatingOverlayService : Service() {
 
         overlayView.addView(headerRow)
         overlayView.addView(previewImage)
+        overlayView.addView(movesText)
         overlayView.addView(footerRow)
 
         var startX = 0
@@ -185,7 +224,8 @@ class FloatingOverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = (startX + (event.rawX - touchX).toInt()).coerceAtLeast(0)
+                    // Since gravity is TOP|END, dragging right decreases x
+                    params.x = (startX - (event.rawX - touchX).toInt()).coerceAtLeast(0)
                     params.y = (startY + (event.rawY - touchY).toInt()).coerceAtLeast(0)
                     runCatching { windowManager.updateViewLayout(overlayView, params) }
                     true
@@ -209,8 +249,8 @@ class FloatingOverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.width = (startW + (event.rawX - rTouchX).toInt()).coerceIn(420, 1080)
-                    params.height = (startH + (event.rawY - rTouchY).toInt()).coerceIn(360, 1200)
+                    params.width = (startW + (event.rawX - rTouchX).toInt()).coerceIn(360, 1020)
+                    params.height = (startH + (event.rawY - rTouchY).toInt()).coerceIn(360, 1280)
                     runCatching { windowManager.updateViewLayout(overlayView, params) }
                     true
                 }
@@ -236,11 +276,31 @@ class FloatingOverlayService : Service() {
                 statusText.text = msg
             }
         }
+
+        movesJob = scope.launch {
+            MediaProjectionService.highlightedMoves.collectLatest { moves ->
+                movesText.text = if (moves.isNotEmpty()) {
+                    "Highlighted: ${moves.joinToString("  ·  ")}"
+                } else {
+                    "Move highlights appear when board is detected"
+                }
+            }
+        }
+
+        highlightToggleJob = scope.launch {
+            MediaProjectionService.showHighlights.collectLatest { on ->
+                highlightsBtn.setBackgroundColor(
+                    Color.parseColor(if (on) "#7C3AED" else "#475569")
+                )
+            }
+        }
     }
 
     override fun onDestroy() {
         frameJob?.cancel()
         statusJob?.cancel()
+        movesJob?.cancel()
+        highlightToggleJob?.cancel()
         scope.cancel()
         _isShowing.value = false
         if (::overlayView.isInitialized) {

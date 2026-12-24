@@ -112,10 +112,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => onNavigate('analyzer')}
+              onClick={() => onNavigate('mirroring')}
               className="flex items-center gap-1.5 text-blue-400 hover:text-blue-300 font-medium transition-colors whitespace-nowrap"
             >
-              Open Analyzer
+              Open Screen Mirror
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -172,7 +172,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   type="button"
                   onClick={() => {
                     onLoadFen(preset.fen, preset.title);
-                    onNavigate('analyzer');
+                    onNavigate('mirroring');
                   }}
                   className="text-left p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 hover:border-blue-500/40 transition-colors"
                 >
@@ -229,7 +229,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <h2 className="text-base font-semibold text-white">Recent Saved Positions</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Select any record to inspect tactical lines in Chess Analyzer.
+              Select any record to inspect it in Screen Mirroring.
             </p>
           </div>
           <div className="relative w-full sm:w-64">
@@ -274,7 +274,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         type="button"
                         onClick={() => {
                           onLoadFen(pos.fen, pos.title);
-                          onNavigate('analyzer');
+                          onNavigate('mirroring');
                         }}
                         className="text-left group"
                       >
@@ -312,7 +312,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           type="button"
                           onClick={() => {
                             onLoadFen(pos.fen, pos.title);
-                            onNavigate('analyzer');
+                            onNavigate('mirroring');
                           }}
                           className="text-xs text-blue-400 hover:text-blue-300 font-medium"
                         >

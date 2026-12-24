@@ -35,13 +35,11 @@ import {
 import { FloatingAnalysisPanel } from './components/FloatingAnalysisPanel';
 import { DashboardView } from './views/DashboardView';
 import { ScreenMirroringView } from './views/ScreenMirroringView';
-import { ChessAnalyzerView } from './views/ChessAnalyzerView';
 import { SettingsView } from './views/SettingsView';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'mirroring', label: 'Screen Mirroring', icon: MonitorPlay },
-  { id: 'analyzer', label: 'Chess Analyzer', icon: Crown },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -275,11 +273,11 @@ export default function App() {
     });
   }, []);
 
-  const handleSendToAnalyzer = useCallback(
+  const handleSendToMirroring = useCallback(
     (detectedFen: string, title: string, flagged: string[]) => {
       handleLoadFen(detectedFen, title);
       setUncertainSquares(flagged);
-      setSection('analyzer');
+      setSection('mirroring');
     },
     [handleLoadFen]
   );
@@ -472,36 +470,10 @@ export default function App() {
               onUploadFile={handleUploadFile}
               onVisionUpdate={setVision}
               onOpenFloatingMirror={() => setFloatingOpen(true)}
-              onSendToAnalyzer={handleSendToAnalyzer}
+              onSendToMirroring={handleSendToMirroring}
               onApplyCandidate={(cand) => {
                 handleMovePlayed(cand.from, cand.to, cand.promotion);
-                setSection('analyzer');
               }}
-            />
-          )}
-
-          {section === 'analyzer' && (
-            <ChessAnalyzerView
-              fen={fen}
-              historySans={historySans}
-              lastMove={lastMove}
-              analysis={analysis}
-              isAnalyzing={isAnalyzing}
-              vision={vision}
-              settings={settings}
-              uncertainSquares={uncertainSquares}
-              onMovePlayed={handleMovePlayed}
-              onUndo={handleUndo}
-              onReset={handleReset}
-              onSetFen={(next) => {
-                handleLoadFen(next, 'Edited Position');
-              }}
-              onSavePosition={handleSavePosition}
-              onClearUncertain={() => setUncertainSquares([])}
-              selectedSquare={selectedSquare}
-              onSelectSquare={setSelectedSquare}
-              hoveredCandidate={hoveredCandidate}
-              onHoverCandidate={setHoveredCandidate}
             />
           )}
 

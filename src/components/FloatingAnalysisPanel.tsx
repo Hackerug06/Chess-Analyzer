@@ -120,17 +120,57 @@ export const FloatingAnalysisPanel: React.FC<FloatingMirrorPanelProps> = ({
       ctx.strokeStyle = vision.boardFound ? '#3b82f6' : '#f59e0b';
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, bw, bh);
+      const cellW = bw / 8;
+      const cellH = bh / 8;
       ctx.strokeStyle = 'rgba(139, 92, 246, 0.5)';
       ctx.lineWidth = 1;
       for (let i = 1; i < 8; i++) {
         ctx.beginPath();
-        ctx.moveTo(x + (bw / 8) * i, y);
-        ctx.lineTo(x + (bw / 8) * i, y + bh);
+        ctx.moveTo(x + cellW * i, y);
+        ctx.lineTo(x + cellW * i, y + bh);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(x, y + (bh / 8) * i);
-        ctx.lineTo(x + bw, y + (bh / 8) * i);
+        ctx.moveTo(x, y + cellH * i);
+        ctx.lineTo(x + bw, y + cellH * i);
         ctx.stroke();
+      }
+      if (analysis && analysis.candidates.length > 0) {
+        const sqCenter = (sqName: string) => {
+          const col = sqName.charCodeAt(0) - 97;
+          const rank = parseInt(sqName[1], 10);
+          const row = 8 - rank;
+          return {
+            x: x + (col + 0.5) * cellW,
+            y: y + (row + 0.5) * cellH,
+            sx: x + col * cellW,
+            sy: y + row * cellH,
+          };
+        };
+        for (const cand of analysis.candidates.slice(0, 2).reverse()) {
+          const isPrimary = cand.rank === 1;
+          const from = sqCenter(cand.from);
+          const to = sqCenter(cand.to);
+          ctx.fillStyle = isPrimary ? 'rgba(37, 99, 235, 0.34)' : 'rgba(139, 92, 246, 0.24)';
+          ctx.fillRect(from.sx + 1, from.sy + 1, cellW - 2, cellH - 2);
+          ctx.fillStyle = isPrimary ? 'rgba(16, 185, 129, 0.36)' : 'rgba(124, 58, 237, 0.26)';
+          ctx.fillRect(to.sx + 1, to.sy + 1, cellW - 2, cellH - 2);
+          const angle = Math.atan2(to.y - from.y, to.x - from.x);
+          const headLen = cellW * 0.34;
+          ctx.strokeStyle = isPrimary ? 'rgba(16, 185, 129, 0.92)' : 'rgba(139, 92, 246, 0.8)';
+          ctx.lineWidth = isPrimary ? Math.max(3, cellW * 0.14) : Math.max(2, cellW * 0.09);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(from.x, from.y);
+          ctx.lineTo(to.x - Math.cos(angle) * (headLen * 0.45), to.y - Math.sin(angle) * (headLen * 0.45));
+          ctx.stroke();
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath();
+          ctx.moveTo(to.x, to.y);
+          ctx.lineTo(to.x - headLen * Math.cos(angle - Math.PI / 6), to.y - headLen * Math.sin(angle - Math.PI / 6));
+          ctx.lineTo(to.x - headLen * Math.cos(angle + Math.PI / 6), to.y - headLen * Math.sin(angle + Math.PI / 6));
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       ctx.restore();
     };
@@ -190,7 +230,7 @@ export const FloatingAnalysisPanel: React.FC<FloatingMirrorPanelProps> = ({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [visible, minimized, sourceMode, mediaStream, uploadedImg, paused, rotation, showOverlay, vision, fen, themeId]);
+  }, [visible, minimized, sourceMode, mediaStream, uploadedImg, paused, rotation, showOverlay, vision, fen, themeId, analysis]);
 
   if (!visible) return null;
 

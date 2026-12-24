@@ -52,7 +52,7 @@ interface ScreenMirroringViewProps {
   onUploadFile: (file: File) => void;
   onVisionUpdate: (result: VisionDetectionResult) => void;
   onOpenFloatingMirror: () => void;
-  onSendToAnalyzer: (fen: string, title: string, uncertainSquares: string[]) => void;
+  onSendToMirroring: (fen: string, title: string, uncertainSquares: string[]) => void;
   onApplyCandidate: (cand: CandidateMove) => void;
 }
 
@@ -94,7 +94,7 @@ export const ScreenMirroringView: React.FC<ScreenMirroringViewProps> = ({
   onUploadFile,
   onVisionUpdate,
   onOpenFloatingMirror,
-  onSendToAnalyzer,
+  onSendToMirroring,
   onApplyCandidate,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -172,10 +172,63 @@ export const ScreenMirroringView: React.FC<ScreenMirroringViewProps> = ({
             ctx.strokeRect(sx + 3, sy + 3, cellW - 6, cellH - 6);
           }
         }
+        // Highlight top candidate moves directly on the mirrored screen
+        if (analysis && analysis.candidates.length > 0) {
+          const sqCenter = (sqName: string) => {
+            const file = sqName.charCodeAt(0) - 97;
+            const rank = parseInt(sqName[1], 10);
+            const col = orientation === 'white' ? file : 7 - file;
+            const row = orientation === 'white' ? 8 - rank : rank - 1;
+            return {
+              x: x + (col + 0.5) * cellW,
+              y: y + (row + 0.5) * cellH,
+              sx: x + col * cellW,
+              sy: y + row * cellH,
+            };
+          };
+
+          const topTwo = analysis.candidates.slice(0, 2).reverse();
+          for (const cand of topTwo) {
+            const isPrimary = cand.rank === 1;
+            const from = sqCenter(cand.from);
+            const to = sqCenter(cand.to);
+
+            ctx.fillStyle = isPrimary ? 'rgba(37, 99, 235, 0.34)' : 'rgba(139, 92, 246, 0.24)';
+            ctx.fillRect(from.sx + 2, from.sy + 2, cellW - 4, cellH - 4);
+            ctx.fillStyle = isPrimary ? 'rgba(16, 185, 129, 0.36)' : 'rgba(124, 58, 237, 0.26)';
+            ctx.fillRect(to.sx + 2, to.sy + 2, cellW - 4, cellH - 4);
+
+            const angle = Math.atan2(to.y - from.y, to.x - from.x);
+            const headLen = cellW * 0.34;
+            const tipX = to.x - Math.cos(angle) * (headLen * 0.45);
+            const tipY = to.y - Math.sin(angle) * (headLen * 0.45);
+            ctx.strokeStyle = isPrimary ? 'rgba(16, 185, 129, 0.92)' : 'rgba(139, 92, 246, 0.8)';
+            ctx.lineWidth = isPrimary ? Math.max(4, cellW * 0.14) : Math.max(3, cellW * 0.09);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.lineTo(tipX, tipY);
+            ctx.stroke();
+
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.beginPath();
+            ctx.moveTo(to.x, to.y);
+            ctx.lineTo(
+              to.x - headLen * Math.cos(angle - Math.PI / 6),
+              to.y - headLen * Math.sin(angle - Math.PI / 6)
+            );
+            ctx.lineTo(
+              to.x - headLen * Math.cos(angle + Math.PI / 6),
+              to.y - headLen * Math.sin(angle + Math.PI / 6)
+            );
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
         ctx.restore();
       }
     },
-    [orientation, settings.frameChangeThreshold, showOverlay, onVisionUpdate]
+    [orientation, settings.frameChangeThreshold, showOverlay, onVisionUpdate, analysis]
   );
 
   // Simulated board frame
@@ -577,15 +630,16 @@ export const ScreenMirroringView: React.FC<ScreenMirroringViewProps> = ({
               disabled={!vision}
               onClick={() => {
                 if (!vision) return;
-                onSendToAnalyzer(
+                onSendToMirroring(
                   vision.suggestedFen,
                   sourceMode === 'simulated' ? activePreset.title : 'Captured Board Position',
                   vision.uncertainSquares
                 );
+                onOpenFloatingMirror();
               }}
               className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors"
             >
-              Verify &amp; Edit in Chess Analyzer
+              Open Floating Mirror &amp; Highlights
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
