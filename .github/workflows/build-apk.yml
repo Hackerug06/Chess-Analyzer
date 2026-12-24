@@ -96,6 +96,7 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
       - name: Prepare APK release asset
         id: prepare_asset
         shell: bash
@@ -172,16 +173,16 @@ jobs:
             {
               echo "### Debug APK Ready"
               echo "- **Release:** [$TITLE]($RELEASE_URL)"
-              echo "- **Tag:** `$TAG`"
-              echo "- **Asset:** `$ASSET_NAME` (download directly from the release **Assets** section)"
-              echo "- **Backup artifact:** `app-debug-apk` is also available in this workflow run."
+              echo "- **Tag:** \`$TAG\`"
+              echo "- **Asset:** \`$ASSET_NAME\` (download directly from the release **Assets** section)"
+              echo "- **Backup artifact:** \`app-debug-apk\` is also available in this workflow run."
             } >> "$GITHUB_STEP_SUMMARY"
           elif [ "${{ steps.publish_release.outcome }}" = "failure" ]; then
             echo "::warning::GitHub Release publishing failed, but the APK build succeeded and artifact app-debug-apk remains available."
             {
               echo "### Debug APK Built (Release Publishing Failed)"
               echo "- The APK build and artifact upload succeeded."
-              echo "- Download the backup artifact named `app-debug-apk` from this workflow run."
+              echo "- Download the backup artifact named \`app-debug-apk\` from this workflow run."
               echo "- GitHub Release publishing did not complete; check the **Publish APK to GitHub Releases** step log."
             } >> "$GITHUB_STEP_SUMMARY"
           else

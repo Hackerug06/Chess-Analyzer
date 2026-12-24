@@ -273,11 +273,22 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
 rootProject.name = "SmartChessAI"
 include(":app")
+`,
+  },
+  {
+    path: 'gradle.properties',
+    label: 'gradle.properties',
+    description: 'AndroidX and Gradle JVM build flags.',
+    content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+kotlin.code.style=official
 `,
   },
   {
