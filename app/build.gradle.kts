@@ -12,23 +12,26 @@ android {
         applicationId = "com.smartchess.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
     val localDebugKeystore = rootProject.file("debug.keystore")
-    if (localDebugKeystore.exists()) {
-        signingConfigs {
-            getByName("debug") {
+    signingConfigs {
+        getByName("debug") {
+            if (localDebugKeystore.exists()) {
                 storeFile = localDebugKeystore
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
             }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
@@ -43,7 +46,7 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
     }
 }
