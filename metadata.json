@@ -1,0 +1,6 @@
+{
+  "name": "SmartChess AI",
+  "description": "Screen mirroring, computer vision chessboard recognition, local chess engine analysis, and downloadable Android Kotlin source project.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
