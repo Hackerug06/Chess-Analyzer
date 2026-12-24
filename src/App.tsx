@@ -28,7 +28,10 @@ import {
   resetAllLocalData,
   saveSettings,
 } from './utils/storage';
-import { downloadAndroidProjectZip } from './utils/androidProjectGenerator';
+import {
+  WorkflowConfig,
+  downloadAndroidProjectZip,
+} from './utils/androidProjectGenerator';
 import { FloatingAnalysisPanel } from './components/FloatingAnalysisPanel';
 import { DashboardView } from './views/DashboardView';
 import { ScreenMirroringView } from './views/ScreenMirroringView';
@@ -287,8 +290,8 @@ export default function App() {
     setSavedPositions(reset.positions);
   }, []);
 
-  const handleDownloadAndroid = useCallback(() => {
-    void downloadAndroidProjectZip();
+  const handleDownloadAndroid = useCallback((workflowConfig?: WorkflowConfig) => {
+    void downloadAndroidProjectZip(workflowConfig);
   }, []);
 
   const activeNav = NAV_ITEMS.find((i) => i.id === section) ?? NAV_ITEMS[0];

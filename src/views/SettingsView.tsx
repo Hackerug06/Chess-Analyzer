@@ -1,19 +1,26 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Check,
   Copy,
   Download,
   FileCode2,
+  GitBranch,
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
 import { AppSettings, BOARD_THEMES, BoardThemeId } from '../types/chess';
-import { ANDROID_PROJECT_FILES } from '../utils/androidProjectGenerator';
+import {
+  ANDROID_PROJECT_FILES,
+  DEFAULT_WORKFLOW_CONFIG,
+  WorkflowConfig,
+  downloadWorkflowFile,
+  generateBuildApkWorkflowYaml,
+} from '../utils/androidProjectGenerator';
 
 interface SettingsViewProps {
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
-  onDownloadAndroid: () => void;
+  onDownloadAndroid: (workflowConfig?: WorkflowConfig) => void;
   onResetAllData: () => void;
 }
 
@@ -23,16 +30,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDownloadAndroid,
   onResetAllData,
 }) => {
-  const [activeFilePath, setActiveFilePath] = useState(ANDROID_PROJECT_FILES[0].path);
+  const [activeFilePath, setActiveFilePath] = useState('.github/workflows/build-apk.yml');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [workflowConfig, setWorkflowConfig] = useState<WorkflowConfig>(
+    DEFAULT_WORKFLOW_CONFIG
+  );
+
+  const generatedWorkflowYaml = useMemo(
+    () => generateBuildApkWorkflowYaml(workflowConfig),
+    [workflowConfig]
+  );
 
   const activeFile =
     ANDROID_PROJECT_FILES.find((f) => f.path === activeFilePath) ??
     ANDROID_PROJECT_FILES[0];
 
+  const displayedContent =
+    activeFile.path === '.github/workflows/build-apk.yml'
+      ? generatedWorkflowYaml
+      : activeFile.content;
+
   const copySource = async () => {
     try {
-      await navigator.clipboard.writeText(activeFile.content);
+      await navigator.clipboard.writeText(displayedContent);
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 1600);
     } catch {
@@ -136,7 +156,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="border-b border-slate-800/80 pb-3">
             <h2 className="text-base font-semibold text-white">Display &amp; Vision Settings</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Customize chessboard themes, arrows, and floating window opacity.
+              Customize chessboard themes, arrows, and floating mirror opacity.
             </p>
           </div>
 
@@ -231,25 +251,129 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* Android Studio Kotlin Source Project & Honest APK Packaging Notice */}
+      {/* GitHub Actions Automatic APK Build Settings */}
+      <div className="glass-surface rounded-2xl p-6 flex flex-col gap-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-800/80 pb-4">
+          <div className="flex items-start gap-3">
+            <GitBranch className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                GitHub Actions Auto-Build Configuration
+              </h2>
+              <p className="text-xs text-slate-400 mt-1 max-w-[70ch] leading-relaxed">
+                Configure the triggers for <span className="font-mono">.github/workflows/build-apk.yml</span>. This web app cannot flip your GitHub repository settings remotely or push code for you—download the updated file or ZIP below and push it to your Android GitHub repo so every push starts the APK build automatically.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-slate-200">
+              Auto-build branch
+            </label>
+            <input
+              type="text"
+              value={workflowConfig.branch}
+              onChange={(e) =>
+                setWorkflowConfig((prev) => ({ ...prev, branch: e.target.value }))
+              }
+              placeholder="main"
+              className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 font-mono text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+            />
+            <span className="text-[11px] text-slate-500">
+              Must match your GitHub default branch (e.g. main or master).
+            </span>
+          </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-900/70 border border-slate-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={workflowConfig.autoOnPush}
+              onChange={(e) =>
+                setWorkflowConfig((prev) => ({ ...prev, autoOnPush: e.target.checked }))
+              }
+              className="w-4 h-4 mt-0.5 accent-blue-500 shrink-0"
+            />
+            <span className="text-xs text-slate-200 leading-snug">
+              <strong className="block font-medium">Auto-start on push</strong>
+              <span className="text-slate-400">Triggers on every push to the selected branch</span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-900/70 border border-slate-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={workflowConfig.allowManualDispatch}
+              onChange={(e) =>
+                setWorkflowConfig((prev) => ({
+                  ...prev,
+                  allowManualDispatch: e.target.checked,
+                }))
+              }
+              className="w-4 h-4 mt-0.5 accent-blue-500 shrink-0"
+            />
+            <span className="text-xs text-slate-200 leading-snug">
+              <strong className="block font-medium">Allow manual trigger</strong>
+              <span className="text-slate-400">Enables Run workflow button in Actions</span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-900/70 border border-slate-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={workflowConfig.autoPublishRelease}
+              onChange={(e) =>
+                setWorkflowConfig((prev) => ({
+                  ...prev,
+                  autoPublishRelease: e.target.checked,
+                }))
+              }
+              className="w-4 h-4 mt-0.5 accent-violet-500 shrink-0"
+            />
+            <span className="text-xs text-slate-200 leading-snug">
+              <strong className="block font-medium">Publish GitHub Release</strong>
+              <span className="text-slate-400">Attaches debug APK to latest release</span>
+            </span>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/80 text-xs text-slate-400">
+          <span>
+            On GitHub: open <strong className="text-slate-200">Settings → Actions → General</strong> and enable <strong className="text-slate-200">Read and write permissions</strong> for Releases.
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadWorkflowFile(workflowConfig)}
+              className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download build-apk.yml
+            </button>
+            <button
+              type="button"
+              onClick={() => onDownloadAndroid(workflowConfig)}
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download Android ZIP
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Android Studio Kotlin Source Project Viewer */}
       <div className="glass-surface rounded-2xl overflow-hidden">
-        <div className="px-6 py-5 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-white">
               Android Studio Kotlin Source Package
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-[70ch] leading-relaxed">
-              This browser workspace cannot compile a binary <span className="font-mono">.apk</span> directly, so the downloadable archive includes the Kotlin app, <span className="font-mono">gradle/libs.versions.toml</span> (<span className="font-mono">agp = &quot;9.1.1&quot;</span>), and <span className="font-mono">.github/workflows/build-apk.yml</span> for automatic GitHub Actions APK builds and Releases.
+            <p className="text-xs text-slate-400 mt-0.5">
+              Includes <span className="font-mono">gradle/libs.versions.toml</span> (<span className="font-mono">agp = &quot;9.1.1&quot;</span>) and your configured <span className="font-mono">.github/workflows/build-apk.yml</span>.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onDownloadAndroid}
-            className="px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium flex items-center gap-2 whitespace-nowrap shrink-0"
-          >
-            <Download className="w-4 h-4" />
-            Download Kotlin ZIP
-          </button>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[420px]">
@@ -300,7 +424,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
             <pre className="p-4 text-xs font-mono text-slate-300 overflow-auto max-h-[410px] subtle-scrollbar leading-relaxed">
-              <code>{activeFile.content}</code>
+              <code>{displayedContent}</code>
             </pre>
           </div>
         </div>
